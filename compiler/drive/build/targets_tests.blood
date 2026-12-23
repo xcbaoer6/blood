@@ -379,6 +379,24 @@ test "K2 --emit-ir --cdylib closes every ordered @export root and names its C sy
     }
 }
 
+test "K2 --emit-header refuses an alias only visible after the library is linked" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let dir = std.os.temp_dir(sse_tmp(), "b2-header-alias")?
+        defer { std.os.remove_all(dir) ?? () }
+        // Probe the volume, since equivalent Unicode names can be distinct even on macOS.
+        let composed = "café"
+        let decomposed = "café"
+        tgt_write("$dir/probe/$composed", "probe")?
+        if !std.sys.Fs.exists("$dir/probe/$decomposed")? { return }
+        let root = "$dir/app"
+        tgt_lib_app(root, ["b_add"], [("lib.blood", "namespace app;\n@export(\"b_add\") pub fn b_add(a: i64, b: i64) -> i64 { a + b }\n")])?
+        let out = "$dir/$composed"
+        let cmd = Command.Build { entry: "app", out: out.clone(), kind: .CDylib, emit_header: .Some("$dir/$decomposed") }
+        let built = tgt_run(tgt_inv("$dir/db", cmd), root)?
+        assert built.code != 0u8 && built.text.contains("--emit-header path must differ")
+    }
+}
+
 test "K2 --cdylib links ordered @export roots with a C header, warms through object receipts and never a V1 bank" {
     provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
         let dir = std.os.temp_dir(sse_tmp(), "b2-targets-cdylib")?

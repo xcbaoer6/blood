@@ -477,6 +477,11 @@ priv fn qv2_binary_archived(mut disk: blood.drive_core.Disk, move prog: blood.qu
         build_product_dsym(mut product, dest, mut disk)
     }
     if header is Option.Some { value: (hp, hbody) } {
+        // A fresh library can reveal an alias that had no file identity at preflight
+        // (for example NFC and NFD spellings on APFS). Never replace it with its header.
+        if qv2_header_output_collision(dest, hp) {
+            fail HostRefusal { text: "--emit-header path must differ from the -o output path" }
+        }
         if !qv2_write_header(hp, hbody) { fail HostRefusal { text: "could not write C header $hp" } }
         build_product_header(mut product, hp, hbody, mut disk)
     }
