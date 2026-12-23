@@ -479,33 +479,7 @@ pub fn unescape_sep(raw: str) -> (u8, u64) {
     let n: u64 = 0
     let i: u64 = 0
     while i < raw.len {
-        let c: u8 = raw.byte(i)
-        let b: u8 = c
-        let step: u64 = 1
-        if c == '\\' && i + 1 < raw.len {
-            let e: u8 = raw.byte(i + 1)
-            if e == '\\' {
-                b = c
-                step = 2
-            } else if e == 't' {
-                b = 9u8
-                step = 2
-            } else if e == 'n' {
-                b = 10u8
-                step = 2
-            } else if e == 'r' {
-                b = 13u8
-                step = 2
-            } else if e == '0' {
-                b = 0u8
-                step = 2
-            } else if e == 'x' && i + 3 < raw.len {
-                if std.enc.hex_nibble(raw.byte(i + 2)) is .Some(hi) && std.enc.hex_nibble(raw.byte(i + 3)) is .Some(lo) {
-                    b = hi * 16u8 + lo
-                    step = 4
-                }
-            }
-        }
+        let (b, step) = separator_byte(raw, i)
         byte = b
         n += 1
         i += step
@@ -711,4 +685,47 @@ pub fn apply_output_defaults(mut opts: Options, env: OutputEnv) {
     if !opts.explicit_column && opts.vimgrep { opts.column = true }
     if !opts.explicit_line_number { opts.line_number = opts.vimgrep || (env.stdout_tty && !env.sole_stdin) || opts.column || opts.json }
     if !opts.explicit_heading { opts.heading = !opts.vimgrep && env.stdout_tty && opts.with_filename }
+}
+
+priv fn separator_byte(raw: str, i: u64) -> (u8, u64) {
+    let c: u8 = raw.byte(i)
+    let b: u8 = c
+    let step: u64 = 1
+    if c == '\\' && i + 1 < raw.len {
+        let e: u8 = raw.byte(i + 1)
+        if e == '\\' {
+            b = c
+            step = 2
+        } else if e == 't' {
+            b = 9u8
+            step = 2
+        } else if e == 'n' {
+            b = 10u8
+            step = 2
+        } else if e == 'r' {
+            b = 13u8
+            step = 2
+        } else if e == '0' {
+            b = 0u8
+            step = 2
+        } else if e == 'x' && i + 3 < raw.len {
+            if std.enc.hex_nibble(raw.byte(i + 2)) is .Some(hi) && std.enc.hex_nibble(raw.byte(i + 3)) is .Some(lo) {
+                b = hi * 16u8 + lo
+                step = 4
+            }
+        }
+    }
+    (b, step)
+}
+
+/// Decode once. Keep the original text if the resulting bytes cannot form a field string.
+pub fn field_separator(raw: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < raw.len {
+        let (b, step) = separator_byte(raw, i)
+        out.push_byte(b)
+        i += step
+    }
+    out.into_str() ?? raw.clone()
 }
