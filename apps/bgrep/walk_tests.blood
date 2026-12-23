@@ -2222,6 +2222,8 @@ test "v0.1.5 R1: --no-glob-case-insensitive, --field-context-separator, and --hy
         assert h.matched && out == "2:two needle\n3|three\n"
         let (h_both, out_both) = t_search(p, ["-I", "-n", "-A1", "--field-context-separator", "|", "--field-match-separator", "#", "needle"], PathOrigin.Explicit)?
         assert h_both.matched && out_both == "2#two needle\n3|three\n"
+        let (h_esc, out_esc) = t_search(p, ["-I", "-n", "-A1", "--field-context-separator", "\\x3b", "--field-match-separator", "\\t", "needle"], PathOrigin.Explicit)?
+        assert h_esc.matched && out_esc == "2\ttwo needle\n3;three\n"
 
         // `--hyperlink-format none` adds nothing; `default` wraps the path in OSC-8 `file://`.
         let (h_n, out_n) = t_search(p, ["--color", "always", "--hyperlink-format", "none", "-l", "needle"], PathOrigin.Explicit)?
