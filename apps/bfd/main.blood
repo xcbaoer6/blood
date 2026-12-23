@@ -41,15 +41,6 @@ priv enum Kind {
     Regex,
 }
 
-/// `--hyperlink[=auto|always|never]`: when a printed record is wrapped in an OSC 8 `file://`
-/// link. `auto` (the bare flag) follows the resolved colour decision, as fd's does.
-@derive(std.Eq, std.Show, cli.Value, Copy)
-priv enum HyperlinkWhen {
-    Auto,
-    Always,
-    Never,
-}
-
 /// What `-t` asks a result to be, in `fd`'s own vocabulary: a file, a directory, a symlink, an
 /// executable file, an empty entry, or one of the special files only `st_mode` names.
 @derive(Copy)
@@ -191,63 +182,6 @@ priv struct Options {
 /// Resolves `std.sys.ColorMode.Auto` to `Always` or `Never` for stdout (`fd = 1`).
 priv fn resolve_color_mode(c: std.sys.ColorMode) -> std.sys.ColorMode needs { std.sys.Env, std.sys.Stdio, std.os.Libc } {
     if c.is_enabled(1) { .Always } else { .Never }
-}
-
-@derive(cli.Command)
-priv struct Cli {
-    @cli.Command(short: "e") extension: Vec<str>,
-    @cli.Command(short: "t", long: "type") want_type: Vec<str>,
-    @cli.Command(short: "d", last_wins: true, value_name: "depth") max_depth: Option<u64>,
-    @cli.Command(last_wins: true, default: "1", value_name: "depth") min_depth: u64,
-    @cli.Command(short: "H") hidden: cli.Toggle,
-    @cli.Command(short: "I") no_ignore: cli.Toggle,
-    @cli.Command(short: "u") unrestricted: cli.Toggle,
-    @cli.Command(short: "L") follow: cli.Toggle,
-    no_follow: cli.Toggle,
-    @cli.Command(short: "E") exclude: Vec<str>,
-    tracked: cli.Toggle,
-    @cli.Command(short: "j", last_wins: true, default: "0", value_name: "num") threads: u64,
-    @cli.Command(short: "1") one_result: cli.Toggle,
-    @cli.Command(last_wins: true, default: "0", value_name: "count") max_results: u64,
-    @cli.Command(last_wins: true, value_name: "depth") exact_depth: Option<u64>,
-    prune: cli.Toggle,
-    one_file_system: cli.Toggle,
-    @cli.Command(last_wins: true, alias: "change-newer-than newer changed-after") changed_within: Option<str>,
-    @cli.Command(last_wins: true, alias: "change-older-than older") changed_before: Option<str>,
-    @cli.Command(short: "F", alias: "literal") fixed_strings: cli.Toggle,
-    @cli.Command(short: "g") glob: cli.Toggle,
-    exact: cli.Toggle,
-    regex: cli.Toggle,
-    @cli.Command(short: "p") full_path: cli.Toggle,
-    @cli.Command(short: "i") ignore_case: cli.Toggle,
-    @cli.Command(short: "s") case_sensitive: cli.Toggle,
-    @cli.Command(short: "0") print0: cli.Toggle,
-    @cli.Command(short: "a") absolute_path: cli.Toggle,
-    @cli.Command(short: "c", last_wins: true, default: "auto") color: std.sys.ColorMode,
-    @cli.Command(short: "q") quiet: cli.Toggle,
-    has_results: cli.Toggle,
-    @cli.Command(short: "C", last_wins: true) base_directory: Option<str>,
-    and: Vec<str>,
-    no_ignore_vcs: cli.Toggle,
-    ignore_vcs: cli.Toggle,
-    no_ignore_parent: cli.Toggle,
-    ignore_parent: cli.Toggle,
-    no_require_git: cli.Toggle,
-    require_git: cli.Toggle,
-    no_hidden: cli.Toggle,
-    relative_path: cli.Toggle,
-    show_errors: cli.Toggle,
-    @cli.Command(short: "l") list_details: cli.Toggle,
-    search_path: Vec<str>,
-    @cli.Command(last_wins: true) path_separator: Option<str>,
-    @cli.Command(last_wins: true) format: Option<str>,
-    ignore_file: Vec<str>,
-    ignore_contain: Vec<str>,
-    @cli.Command(last_wins: true, value_name: "size") batch_size: Option<u64>,
-    @cli.Command(last_wins: true, default: "never", alias: "hyper") hyperlink: HyperlinkWhen,
-    @cli.Command(short: "o", last_wins: true) owner: Option<str>,
-    @cli.Command(positional: true) pattern: Option<str>,
-    @cli.Command(positional: true) roots: Vec<str>,
 }
 
 /// `-e`'s value without leading dots, matching `fd` (`-e .rs`, `-e ..rs` and `-e rs` all mean `rs`).
