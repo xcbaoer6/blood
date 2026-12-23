@@ -381,6 +381,59 @@ test "checkout admission keeps a file addition on the fast path in check demand"
     }
 }
 
+test "checkout reuses cli.Value companions on body edits without hiding deletions" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        blood.dev_x64.enable_test_host_override()
+        let dir = std.os.temp_dir(sse_tmp(), "qv2-companion-edit")?
+        defer { std.os.remove_all(dir) ?? () }
+        let root = "$dir/app"
+        // Mirror cli.Value's output contract. A scoped check must not evaluate this deriver.
+        let schema = """
+namespace cli;
+pub fn gen(sc: d.Sch) -> d.Plan {
+    let _ = sc
+    d.Plan.Refuse { field: "", reason: "unrelated derive" }
+}
+@deriver(gen, outputs: ["default", "fn {T}.parse"])
+pub trait Value {}
+"""
+        let prefix = "namespace app;\n@derive(cli.Value)\npriv enum A { B, C }\n"
+        let entry = "pub fn main() -> u8 { helper() }\n"
+        let src = "${prefix}priv fn helper() -> u8 { 2 }\n$entry"
+        ddt_stage(root, src)?
+        ddt_put(root, "src/cli.blood", schema)?
+        let id = blood.emit.BinaryIdentity.from_hash(blood.Hash { a: 71, b: 72, c: 73, d: 74 }, "")?
+        let inv = CliInvocation { db: "$dir/db", branch: "main", format: .Compact, cmd: .Check { names: ["app.main"] } }
+        let off = blood.drive_core.RunProfile.off()
+        let lib = QueryStd {}
+        assert qv2_run(inv, root, mut lib, id, mut off)?.code == 0
+        if blood.drive_core.env_text("BLOOD_QUERY_V2_COLD") == "1" { return }
+        let edited = "priv fn helper() -> u8 { 4 }\n$entry"
+        ddt_put(root, "src/derive.blood", "$prefix$edited")?
+        let prof = qv2_test_profile()
+        assert qv2_run(inv, root, mut lib, id, mut prof)?.code == 0
+        assert prof.stats[blood.drive_core.ProfileStage.FallbackFullStage.wire_ordinal()].calls == 0
+        let cold = CliInvocation { db: "$dir/cold", ..inv.clone() }
+        assert qv2_run(cold, root, mut lib, id, mut off)?.code == 0
+        // A named check publishes the staged catalog, not an accepted workspace head.
+        let warm_pack = checkout_file_in(k2_cache_dir(inv.db), .Staged).read() ?? fail NotFound {}
+        let cold_pack = checkout_file_in(k2_cache_dir(cold.db), .Staged).read() ?? fail NotFound {}
+        assert warm_pack == cold_pack
+
+        // Neither a removed nor a renamed source function may be mistaken for a companion.
+        for replacement in ["", "priv fn renamed() -> u8 { 4 }\n"] {
+            ddt_put(root, "src/derive.blood", "$prefix$replacement$entry")?
+            assert qv2_run(inv, root, mut lib, id, mut off)?.code != 0
+            ddt_put(root, "src/derive.blood", "$prefix$edited")?
+            assert qv2_run(inv, root, mut lib, id, mut off)?.code == 0
+        }
+        ddt_put(root, "src/derive.blood", "namespace app;\npriv enum A { B, C }\n$edited")?
+        let removed = qv2_test_profile()
+        assert qv2_run(inv, root, mut lib, id, mut removed)?.code == 0
+        assert removed.stats[blood.drive_core.ProfileStage.FallbackFullStage.wire_ordinal()].calls > 0
+    }
+}
+
 test "mounted layout admission fails closed on malformed or shadowing metadata" {
     let std_pkg = qv2e_pkg("std", blood.PackageTrust.Std)
     let app_pkg = qv2e_pkg("", blood.PackageTrust.User)
