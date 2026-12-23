@@ -672,9 +672,12 @@ test "local dates and calendar shifts use the target date's zone offset, preserv
         // is 2026-01-01 12:00 EST (17:00Z), and 2026-03-09 01:00 EDT minus 1d is 2026-03-08 01:00 EST (06:00Z).
         assert changed_cutoff("6mo", july_now) == .Some(1_767_286_800_000_000_000i64)
         assert changed_cutoff("1d", 1_773_032_400_000_000_000i64) == .Some(1_772_949_600_000_000_000i64)
-        // Spring-forward gap and fall-back fold follow compatible disambiguation (pre-transition offset).
+        // Explicit local dates use the later instant in both gaps and folds, as in fd.
         assert parse_date("2026-03-08 02:30:00") == .Some(1_772_955_000_000_000_000i64)
-        assert parse_date("2026-11-01 01:30:00") == .Some(1_793_511_000_000_000_000i64)
+        assert parse_date("2026-11-01 01:30:00") == .Some(1_793_514_600_000_000_000i64)
+        assert parse_date("2026-11-01T01:30:00-04:00") == .Some(1_793_511_000_000_000_000i64)
+        // Calendar subtraction still uses the earlier occurrence in a fold.
+        assert changed_cutoff("1d", 1_793_601_000_000_000_000i64) == .Some(1_793_511_000_000_000_000i64)
     }
 }
 
