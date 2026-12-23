@@ -1718,3 +1718,13 @@ test "raw-argv scanner derives every long and short option arity from Cli" {
     bad_o.push_byte(0xffu8)
     assert scan_argv(spec, [move bad_o])?.fault is LineFault.Usage
 }
+
+test "prune rejects size and exact depth but permits independent depth bounds" {
+    assert complains(["--prune", "--size", "+1b"])
+    assert complains(["-S+1b", "--prune"])
+    assert complains(["--prune", "--exact-depth", "1"])
+    assert complains(["--exact-depth=0", "--prune"])
+    assert parse(["--prune", "--max-depth", "1"])?.prune
+    assert parse(["--min-depth", "1", "--prune"])?.prune
+    assert parse(["--prune", "--min-depth", "1", "--max-depth", "1"])?.prune
+}
