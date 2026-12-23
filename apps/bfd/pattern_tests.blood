@@ -529,6 +529,14 @@ test "--strip-cwd-prefix reads bare, =auto/=always/=never, and refuses every oth
     assert !keeps_cwd_prefix(parse(["--strip-cwd-prefix", "x"])?)
 }
 
+test "quiet conflicts with an active explicit result cap" {
+    assert complains(["-q", "--max-results", "1", "x"])
+    assert complains(["--max-results=0", "--has-results", "x"])
+    assert complains(["--quiet", "-1", "--max-results=2", "x"])
+    assert parse(["-q", "-1", "x"])?.quiet
+    assert parse(["-q", "--max-results=2", "-1", "x"])?.quiet
+}
+
 test "-1 is --max-results 1 read in argv order, with no --one-result long form" {
     assert parse(["-1", "x"])?.max_results == 1
     // The later spelling wins, exactly as `fd` reads them.
