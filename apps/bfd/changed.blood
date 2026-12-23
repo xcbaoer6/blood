@@ -430,7 +430,9 @@ pub fn changed_cutoff(text: str, now_ns: i64) -> Option<i64> needs { std.sys.Clo
     let n: u64 = s.len()
     if n == 0 { return .None }
     if s.byte(0) == '@' {
-        let .Some(secs) = date_number(s, 1, n - 1) else { return .None }
+        // fd parses the suffix as an unsigned integer with an optional leading plus.
+        let start: u64 = if n > 1 && s.byte(1) == '+' { 2 } else { 1 }
+        let .Some(secs) = date_number(s, start, n - start) else { return .None }
         // An instant past what an `i64` of nanoseconds holds is still a real cutoff (fd reads
         // `@<secs>` the same way), so it saturates at the side it passed.
         return try {
