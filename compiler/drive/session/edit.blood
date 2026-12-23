@@ -399,6 +399,18 @@ priv fn qv2_def_tag_is_companion_owner(tag: blood.codec.DefTag) -> bool {
     tag is .Struct | .Enum | .Trait | .Service | .Refined
 }
 
+priv fn qv2_derive_row(mut owner: blood.store_v2.Session, cur_pin: blood.query.CacheStamp, d: V2Decl) -> Option<(blood_core.DefId, str, Vec<blood_core.DefId>)> needs { std.sys.Fs } {
+    let id = qv2_maybe_id(mut owner, d.name) ?? return .None
+    let val = owner.fetch_input(cur_pin.fence, blood.store_v2.member(id, .Form)) ?? return .None
+    let prior = blood_core.unpacked<blood_core.DefContent>(val.bytes ?? return .None) ?? return .None
+    let admitted = blood.query.decode_form(d.name.clone(), prior) ?? return .None
+    let def = blood.ingest.hydrate_slot_def(admitted.form, admitted.targets) ?? return .None
+    let blood.DefKind.Impl { derive_site: .Some(site), ops, .. } = def.kind else { return .None }
+    if ops.len() != 0 { return .None }
+    .Some((id, site, move prior.slots))
+}
+
+
 /// Seed unedited cross-file companion owners into `bind` from the sealed catalog/store so
 /// `checkout_edit` folds qualified companions identically to a full stage. Fails closed (leaving
 /// `fallback` untouched for the caller's corrupt-index retry) on any missing or corrupt row.
@@ -415,7 +427,35 @@ priv fn qv2_seed_companion_owners(
     lazy_cat: CatalogLazy,
     lazy_offsets: Option<Vec<u32>>,
     mut lazy_cache: Map<u64, V2Decl>,
+    mut private_paths: Map<blood.ingest.Lineage, str>,
 ) -> bool needs { std.sys.Fs } {
+    // A generated row must point back to the very primary that claims its output index.
+    let (extra, roots) = bind.derive_rows()
+    let pending = Map.new<blood_core.DefId, (blood.ingest.Lineage, blood_core.DefId, u64)>()
+    for lin in extra {
+        let d = qv2_decl_of(has_frozen, frozen_idx, rows_opt, lin, decls, raw_body, has_lazy_cat, lazy_cat, lazy_offsets, mut lazy_cache) ?? return false
+        if has_frozen && blood.ingest.frozen_checkout_index_is_corrupt(frozen_idx) { return false }
+        let (id, site, slots) = qv2_derive_row(mut owner, cur_pin, d) ?? return false
+        let comp = blood.ingest.parse_companion_derive_site(site) ?? return false
+        if pending.contains(id) || comp.stub_slot >= slots.len() { return false }
+        pending.insert(id, (lin, slots[comp.stub_slot], comp.index))
+        if d.key is .Item { scope: .Private { .. }, .. } { private_paths.insert(lin, d.path.clone()) }
+    }
+    for lin in roots {
+        let d = qv2_decl_of(has_frozen, frozen_idx, rows_opt, lin, decls, raw_body, has_lazy_cat, lazy_cat, lazy_offsets, mut lazy_cache) ?? return false
+        if has_frozen && blood.ingest.frozen_checkout_index_is_corrupt(frozen_idx) { return false }
+        let (id, site, slots) = qv2_derive_row(mut owner, cur_pin, d) ?? return false
+        let .Some(plan) = blood.ingest.parse_primary_derive_site(site) else { continue }
+        let pairs: Vec<(u64, blood.ingest.Lineage)> = []
+        for pair in plan.companions {
+            if pair.1 >= slots.len() || pair.0 >= plan.total { return false }
+            let (output, root, index) = pending.remove(slots[pair.1]) ?? return false
+            if root != id || index != pair.0 { return false }
+            pairs.push((index, output))
+        }
+        if !bind.restore_outputs(lin, d.path, plan.total, move pairs) { return false }
+    }
+    if pending.len() != 0 { return false }
     let cands = if has_frozen {
         let hits = blood.ingest.checkout_bind_companion_owner_candidates_frozen(bind, frozen_idx)
         if blood.ingest.frozen_checkout_index_is_corrupt(frozen_idx) { return false }
@@ -465,6 +505,7 @@ priv fn checkout_edit_try_bind(
 ) -> Option<CheckoutEditDraft> needs { std.sys.Fs } {
     let rows_opt: Option<Map<blood.ingest.Lineage, u64>> = .None
     let born_keys = Map.new<blood.ingest.Lineage, blood.ingest.BindKey>()
+    let private_paths = Map.new<blood.ingest.Lineage, str>()
     let cand_opt: Option<blood.ingest.Candidate> = .None
     let lazy_cache = Map.new<u64, V2Decl>()
     if has_frozen {
@@ -481,7 +522,7 @@ priv fn checkout_edit_try_bind(
             fallback = blood.drive_core.QueryFallback.PendingDecl
             return .None
         }
-        if !qv2_seed_companion_owners(mut owner, cur_pin, mut bind, true, frozen_idx, rows_opt, decls.view_of(), raw_body, has_lazy_cat, lazy_cat, lazy_offsets, mut lazy_cache) {
+        if !qv2_seed_companion_owners(mut owner, cur_pin, mut bind, true, frozen_idx, rows_opt, decls.view_of(), raw_body, has_lazy_cat, lazy_cat, lazy_offsets, mut lazy_cache, mut private_paths) {
             return .None
         }
         cand_opt = blood.ingest.checkout_bind_finish_frozen(move bind, frozen_idx, rule)
@@ -504,7 +545,7 @@ priv fn checkout_edit_try_bind(
             return .None
         }
         rows_opt = .Some(move rows)
-        if !qv2_seed_companion_owners(mut owner, cur_pin, mut bind, false, frozen_idx, rows_opt, decls.view_of(), raw_body, has_lazy_cat, lazy_cat, lazy_offsets, mut lazy_cache) {
+        if !qv2_seed_companion_owners(mut owner, cur_pin, mut bind, false, frozen_idx, rows_opt, decls.view_of(), raw_body, has_lazy_cat, lazy_cat, lazy_offsets, mut lazy_cache, mut private_paths) {
             return .None
         }
         cand_opt = bind.finish(rule)
@@ -514,7 +555,9 @@ priv fn checkout_edit_try_bind(
     cand.projections = Map.new()
     let record_at = Map.new<blood.Hash, u32>()
     for i in 0..cand.records.len() { record_at.insert(cand.records[i].key, i.to_u32()) }
-    let private_paths = qv2_private_paths(cand.moves)
+    for op in cand.moves {
+        if op is .Set { binding } && binding.is_private() { private_paths.insert(binding.lineage, binding.path.clone()) }
+    }
     let targets = Map.new<blood.ingest.Lineage, blood_core.DraftTarget>()
     // Born declarations take draft ids in name order before any body names them.
     let born: Vec<ImportDecl> = []
