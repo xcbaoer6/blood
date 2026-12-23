@@ -99,7 +99,7 @@ pub fn cc_identity_target(cc: CcIdentity) -> blood.drive_core.Target {
 /// `cc` as the identity a C compile for `target` runs under: unchanged when `cc` already compiles
 /// for `target`, else renamed to `target`'s triple with every host-bound flag dropped (CPU
 /// `-march=`/`-mcpu=`, `-Xclang -target-feature -Xclang <feat>`, `-m<feature>` and TLS dialect,
-/// the Windows CRT, `-isysroot`/`--sysroot` and their operands, ELF `-fPIC` and `--target=`).
+/// the Windows CRT, `-isysroot`/`--sysroot` and their operands, ELF `-fPIC` and target selectors (`--target=`, `-target`, `--target`, `-arch`)).
 /// Separate-argument flags (`np_flag_takes_next_arg`, such as `-mllvm <arg>`) are dropped or kept
 /// together with their operand so sysroot paths are never orphaned and `-mllvm` pairs never dangle; a
 /// dangling trailing separate-argument flag with no operand is dropped so appended Windows flags
@@ -152,7 +152,8 @@ priv fn cc_identity_for_target(cc: CcIdentity, target: blood.drive_core.Target) 
 /// Whether `f` in `CcIdentity.flags` only holds for the identity's own target (see
 /// [[cc_identity_for_target]]).
 priv fn cc_flag_is_target_bound(f: str) -> bool {
-    native_is_cpu_flag(f) || native_is_wasm_feature_flag(f) || f.starts_with("-isysroot") || f == "--sysroot" || f.starts_with("--sysroot=") || f.starts_with("--target=") || f == "-fms-runtime-lib=dll" || f == "-fPIC"
+    let target_selector = f == "-target" || f == "--target" || f == "-arch" || f.starts_with("--target=")
+    native_is_cpu_flag(f) || native_is_wasm_feature_flag(f) || f.starts_with("-isysroot") || f == "--sysroot" || f.starts_with("--sysroot=") || target_selector || f == "-fms-runtime-lib=dll" || f == "-fPIC"
 }
 
 /// Baseline WebAssembly target features pinned explicitly so older distro toolchains never drift.

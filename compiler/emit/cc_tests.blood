@@ -4536,6 +4536,9 @@ test "cc_identity_for_target keeps two-token flags paired and adds Windows CRT f
             "-fms-runtime-lib=dll",
         ],
     }
+    let split_target = CcIdentity { flags: ["-target", "arm64-apple-darwin", "-arch", "arm64", "--target", "arm64-apple-darwin", "-O3", "-Xlinker", "-target"], ..mac.clone() }
+    assert cc_flags_eq(cc_identity_for_target(split_target, blood.drive_core.LINUX_X64).flags, ["-O3", "-Xlinker", "-target"])
+    assert cc_flags_eq(cc_identity_for_target(split_target, blood.drive_core.MACOS_ARM64).flags, split_target.flags)
     let to_lin = cc_identity_for_target(mac, blood.drive_core.LINUX_X64)
     assert cc_flags_eq(to_lin.flags, ["-O3", "-mllvm", "-mfoo", "-mllvm", "-inline-threshold=50", "-Xclang", "-mbar"])
 
