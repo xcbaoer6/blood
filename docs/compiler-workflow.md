@@ -18,6 +18,39 @@ blood load --stage-only .
 - Every command picks up your edits. `--frozen` turns that off, and refuses if a file has changed.
 - `blood --version` names the compiler you are running.
 
+### Isolate workspace costs in a dev build
+
+If a small edit spends most of its time in `fallback_full_stage`, compare the full checkout
+with a second Git worktree at the same revision. For example, to work on `bfd`, use this
+local `workspace.blood` **only in the second worktree**, before loading it:
+
+```blood
+Workspace {
+    members: ["std", "pkg/verify", "pkg/diff", "pkg/regex", "pkg/walk", "pkg/git", "apps/bfd"]
+}
+```
+
+Keep the in-tree standard library first and include test dependencies. Recheck the package
+manifests if dependencies change. In each worktree, use a separate store and object cache,
+the same compiler and job count, and a stable output path outside the source tree:
+
+```sh
+export BLOOD_OBJ_CACHE="$(mktemp -d)"
+out="$(mktemp -d)/bfd"
+blood load --stage-only .
+blood build bfd.main --dev --self-profile -o "$out"
+"$out" --version
+```
+
+Repeat the last two commands without edits, then after changing the version message in
+`exec_raw_words`. Verify that the executable prints the new message. Compare wall time,
+peak RSS and the nested `fallback_full_stage` time separately. Restore the message and run
+`blood test apps/bfd/pattern_tests.blood`.
+
+This limits the packages visible to the compiler. Keep this manifest local, and validate
+the final source changes in the original full workspace before submitting. Other packages
+may depend on a changed library, and changing workspace membership can affect symbols.
+
 ## The loop
 
 1. Edit, then run the smallest test that covers the change:
